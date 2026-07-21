@@ -14,8 +14,11 @@ class DownloadPendingAttachmentsCommand extends Command
 
     public function handle(): int
     {
+        $allowedExtensions = array_map('strtolower', config('email.allowed_file_types', ['pdf']));
+
         $attachments = EmailAttachment::query()
             ->where('download_status', 'pending')
+            ->whereIn('extension', $allowedExtensions)
             ->pluck('id');
 
         foreach ($attachments as $attachmentId) {

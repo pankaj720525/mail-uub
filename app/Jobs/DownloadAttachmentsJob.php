@@ -32,6 +32,13 @@ class DownloadAttachmentsJob implements ShouldQueue
             return;
         }
 
+        $extension = $attachment->extension ?: strtolower(pathinfo($attachment->filename, PATHINFO_EXTENSION));
+        $allowedExtensions = array_map('strtolower', config('email.allowed_file_types', ['pdf']));
+        if (!in_array(strtolower((string) $extension), $allowedExtensions, true)) {
+            $attachment->update(['download_status' => 'failed']);
+            return;
+        }
+
         $account = $attachment->email?->account;
         if (!$account) {
             $attachment->update(['download_status' => 'failed']);

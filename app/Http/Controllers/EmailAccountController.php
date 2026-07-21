@@ -39,8 +39,11 @@ class EmailAccountController extends Controller
         $account = EmailAccount::findOrFail($id);
         Gate::authorize('view', $account);
 
+        $allowedExtensions = array_map('strtolower', config('email.allowed_file_types', ['pdf']));
+
         $ids = EmailAttachment::query()
             ->where('download_status', 'pending')
+            ->whereIn('extension', $allowedExtensions)
             ->whereHas('email', fn ($query) => $query->where('account_id', $account->id))
             ->pluck('id');
 
