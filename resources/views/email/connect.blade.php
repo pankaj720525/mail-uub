@@ -1,4 +1,4 @@
-@extends('gmail.layout')
+@extends('email.layout')
 
 @section('title', 'Connect Mailbox')
 @section('header_title', 'Connect Mailbox')

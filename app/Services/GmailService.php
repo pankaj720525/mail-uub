@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\GmailAccount;
+use App\Models\EmailAccount;
 use Carbon\Carbon;
 use Google\Client as GoogleClient;
 use Google\Service\Gmail as GoogleGmailService;
@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Log;
 class GmailService
 {
     protected GmailTokenService $tokenService;
-    protected ?GmailAccount $account = null;
+    protected ?EmailAccount $account = null;
     protected ?GoogleGmailService $gmailService = null;
 
     public function __construct(GmailTokenService $tokenService)
@@ -24,7 +24,7 @@ class GmailService
     /**
      * Set the active Gmail account.
      */
-    public function setAccount(GmailAccount $account): self
+    public function setAccount(EmailAccount $account): self
     {
         $this->account = $account;
         $this->gmailService = null; // reset service to rebuild with new account credentials
@@ -41,7 +41,7 @@ class GmailService
         }
 
         if (!$this->account) {
-            throw new \Exception("GmailAccount is not set in GmailService.");
+            throw new \Exception("EmailAccount is not set in GmailService.");
         }
 
         // Refresh token if needed
@@ -50,9 +50,10 @@ class GmailService
         $client = new GoogleClient();
         $client->setClientId(config('gmail.client_id'));
         $client->setClientSecret(config('gmail.client_secret'));
+        $expiresIn = $this->account->token_expiry ? ($this->account->token_expiry->timestamp - time()) : 3600;
         $client->setAccessToken([
             'access_token' => $this->account->access_token,
-            'expires_in' => $this->account->expires_at->timestamp - time(),
+            'expires_in' => max(0, $expiresIn),
             'created' => time(),
         ]);
 

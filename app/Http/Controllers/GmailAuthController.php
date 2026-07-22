@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EmailAccount;
 use App\Services\GmailAuthService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -26,7 +27,7 @@ class GmailAuthController extends Controller
             return redirect()->away($url);
         } catch (\Exception $e) {
             Log::error("Failed to generate Google auth URL: " . $e->getMessage());
-            return redirect()->route('gmail.dashboard')->with('error', 'Failed to connect to Google OAuth.');
+            return redirect()->route('email.dashboard')->with('error', 'Failed to connect to Google OAuth.');
         }
     }
 
@@ -37,27 +38,25 @@ class GmailAuthController extends Controller
     {
         if ($request->has('error')) {
             Log::error("Google OAuth error on callback: " . $request->get('error'));
-            return redirect()->route('gmail.dashboard')->with('error', 'Google authentication was cancelled or failed.');
+            return redirect()->route('email.dashboard')->with('error', 'Google authentication was cancelled or failed.');
         }
 
         if (!$request->has('code')) {
-            return redirect()->route('gmail.dashboard')->with('error', 'Authorization code not returned.');
+            return redirect()->route('email.dashboard')->with('error', 'Authorization code not returned.');
         }
 
         try {
             $user = Auth::user();
             if (!$user) {
-                // If there's no active user session (e.g. testing), we can associate with first user
-                // but in production we require authentication.
                 return redirect()->route('login')->with('error', 'You must be logged in to connect Gmail.');
             }
 
             $this->authService->handleCallback($request->get('code'), $user->id);
 
-            return redirect()->route('gmail.dashboard')->with('success', 'Gmail account connected successfully.');
+            return redirect()->route('email.dashboard')->with('success', 'Gmail account connected successfully.');
         } catch (\Exception $e) {
             Log::error("Error handling Google OAuth callback: " . $e->getMessage());
-            return redirect()->route('gmail.dashboard')->with('error', 'Failed to complete Gmail connection: ' . $e->getMessage());
+            return redirect()->route('email.dashboard')->with('error', 'Failed to complete Gmail connection: ' . $e->getMessage());
         }
     }
 
@@ -72,16 +71,17 @@ class GmailAuthController extends Controller
                 return redirect()->route('login')->with('error', 'You must be logged in to disconnect Gmail.');
             }
 
-            $account = $user->gmailAccount;
+            $account = EmailAccount::where('user_id', $user->id)->where('provider', 'gmail')->first();
             if ($account) {
                 $account->delete();
-                return redirect()->route('gmail.dashboard')->with('success', 'Gmail account disconnected successfully.');
+                return redirect()->route('email.dashboard')->with('success', 'Gmail account disconnected successfully.');
             }
 
-            return redirect()->route('gmail.dashboard')->with('error', 'No connected Gmail account found.');
+            return redirect()->route('email.dashboard')->with('error', 'No connected Gmail account found.');
         } catch (\Exception $e) {
             Log::error("Failed to disconnect Gmail: " . $e->getMessage());
-            return redirect()->route('gmail.dashboard')->with('error', 'Failed to disconnect Gmail.');
+            return redirect()->route('email.dashboard')->with('error', 'Failed to disconnect Gmail.');
         }
     }
 }
+

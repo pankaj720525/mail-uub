@@ -4,7 +4,6 @@ namespace App\Services\Providers;
 
 use App\Contracts\EmailProviderInterface;
 use App\Models\EmailAccount;
-use App\Models\GmailAccount;
 use App\Services\GmailAuthService;
 use App\Services\GmailService;
 use App\Services\GmailTokenService;
@@ -36,8 +35,7 @@ class GmailProvider implements EmailProviderInterface
 
     public function syncEmails(EmailAccount $account, array $filters = []): array
     {
-        $gmailAccount = $this->toGmailAccount($account);
-        $this->gmailService->setAccount($gmailAccount);
+        $this->gmailService->setAccount($account);
 
         $result = $this->gmailService->listMessages($filters, null, 50);
         $messages = [];
@@ -55,8 +53,7 @@ class GmailProvider implements EmailProviderInterface
 
     public function downloadAttachments(EmailAccount $account, array $emailData): array
     {
-        $gmailAccount = $this->toGmailAccount($account);
-        $this->gmailService->setAccount($gmailAccount);
+        $this->gmailService->setAccount($account);
 
         $downloads = [];
         foreach ($emailData['attachments'] ?? [] as $attachment) {
@@ -76,16 +73,7 @@ class GmailProvider implements EmailProviderInterface
 
     public function refreshToken(EmailAccount $account): EmailAccount
     {
-        $gmailAccount = $this->toGmailAccount($account);
-        $refreshed = $this->tokenService->refreshTokenIfNeeded($gmailAccount);
-
-        $account->update([
-            'access_token' => $refreshed->access_token,
-            'refresh_token' => $refreshed->refresh_token,
-            'token_expiry' => $refreshed->expires_at,
-        ]);
-
-        return $account->refresh();
+        return $this->tokenService->refreshTokenIfNeeded($account);
     }
 
     public function testConnection(array $payload): bool
@@ -125,17 +113,5 @@ class GmailProvider implements EmailProviderInterface
             'attachments' => $attachments,
         ];
     }
-
-    protected function toGmailAccount(EmailAccount $account): GmailAccount
-    {
-        return new GmailAccount([
-            'id' => $account->id,
-            'user_id' => $account->user_id,
-            'google_email' => $account->email,
-            'google_user_id' => (string) $account->id,
-            'access_token' => $account->access_token,
-            'refresh_token' => $account->refresh_token,
-            'expires_at' => $account->token_expiry,
-        ]);
-    }
 }
+

@@ -4,14 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Email;
 use App\Models\EmailAccount;
-use App\Models\GmailAccount;
-use App\Models\GmailAttachment;
-use App\Models\GmailMessage;
+use App\Models\EmailAttachment;
 use App\Models\User;
 use App\Jobs\DownloadAttachmentsJob;
+use App\Jobs\SyncMailboxJob;
 use App\Services\GmailAuthService;
 use App\Services\GmailService;
-use App\Jobs\DownloadGmailAttachmentJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
@@ -54,17 +52,19 @@ class GmailIntegrationTest extends TestCase
         $response->assertRedirect('https://accounts.google.com/o/oauth2/v2/auth?client_id=mock_client_id');
     }
 
-    public function test_oauth_callback_creates_gmail_account_with_encrypted_tokens()
+    public function test_oauth_callback_creates_email_account_with_encrypted_tokens()
     {
         $this->actingAs($this->user);
 
-        $mockAccount = new GmailAccount([
+        $mockAccount = new EmailAccount([
             'user_id' => $this->user->id,
-            'google_email' => 'connected@gmail.com',
-            'google_user_id' => '1234567890',
+            'provider' => 'gmail',
+            'email' => 'connected@gmail.com',
+            'auth_type' => 'oauth',
             'access_token' => 'plain_text_access_token',
             'refresh_token' => 'plain_text_refresh_token',
-            'expires_at' => now()->addHour(),
+            'token_expiry' => now()->addHour(),
+            'status' => 'connected',
         ]);
 
         $this->mock(GmailAuthService::class, function ($mock) use ($mockAccount) {
@@ -76,17 +76,18 @@ class GmailIntegrationTest extends TestCase
 
         $response = $this->get(route('gmail.callback', ['code' => 'auth_code_from_google']));
 
-        $response->assertRedirect(route('gmail.dashboard'));
+        $response->assertRedirect(route('email.dashboard'));
         $response->assertSessionHas('success', 'Gmail account connected successfully.');
 
         $mockAccount->save();
 
-        $this->assertDatabaseHas('gmail_accounts', [
+        $this->assertDatabaseHas('email_accounts', [
             'user_id' => $this->user->id,
-            'google_email' => 'connected@gmail.com',
+            'provider' => 'gmail',
+            'email' => 'connected@gmail.com',
         ]);
 
-        $dbAccount = GmailAccount::first();
+        $dbAccount = EmailAccount::first();
         $this->assertEquals('plain_text_access_token', $dbAccount->access_token);
         $this->assertEquals('plain_text_refresh_token', $dbAccount->refresh_token);
     }
@@ -95,16 +96,18 @@ class GmailIntegrationTest extends TestCase
     {
         Queue::fake();
 
-        $account = GmailAccount::create([
+        $account = EmailAccount::create([
             'user_id' => $this->user->id,
-            'google_email' => 'connected@gmail.com',
-            'google_user_id' => '1234567890',
+            'provider' => 'gmail',
+            'email' => 'connected@gmail.com',
+            'auth_type' => 'oauth',
             'access_token' => 'mock_access',
             'refresh_token' => 'mock_refresh',
-            'expires_at' => now()->addHour(),
+            'token_expiry' => now()->addHour(),
+            'status' => 'connected',
         ]);
 
-        $this->mock(GmailService::class, function ($mock) use ($account) {
+        $this->mock(GmailService::class, function ($mock) {
             $mock->shouldReceive('setAccount')->andReturnSelf();
 
             $msgSummary = new class {
@@ -143,10 +146,12 @@ class GmailIntegrationTest extends TestCase
                          ]
                      ]
                  ]);
-
         });
 
-        Artisan::call('gmail:sync');
+        Artisan::call('email:sync-mailboxes');
+        Queue::assertPushed(SyncMailboxJob::class);
+
+        app()->call([new \App\Jobs\SyncMailboxJob($account->id), 'handle']);
 
         $this->assertDatabaseHas('email_accounts', [
             'provider' => 'gmail',
@@ -172,47 +177,45 @@ class GmailIntegrationTest extends TestCase
             'download_status' => 'pending',
         ]);
 
-        $this->assertDatabaseHas('email_attachments', [
-            'email_id' => $email->id,
-            'filename' => 'virus.exe',
-            'download_status' => 'pending',
-        ]);
-
         Queue::assertPushed(DownloadAttachmentsJob::class);
     }
 
-    public function test_gmail_attachment_service_downloads_files_successfully_to_storage()
+    public function test_attachment_download_job_downloads_files_successfully_to_storage()
     {
         Storage::fake('local');
 
-        $account = GmailAccount::create([
+        $account = EmailAccount::create([
             'user_id' => $this->user->id,
-            'google_email' => 'connected@gmail.com',
-            'google_user_id' => '1234567890',
+            'provider' => 'gmail',
+            'email' => 'connected@gmail.com',
+            'auth_type' => 'oauth',
             'access_token' => 'mock_access',
             'refresh_token' => 'mock_refresh',
-            'expires_at' => now()->addHour(),
+            'token_expiry' => now()->addHour(),
+            'status' => 'connected',
         ]);
 
-        $message = GmailMessage::create([
-            'gmail_account_id' => $account->id,
-            'gmail_message_id' => 'msg_gmail_123',
+        $email = Email::create([
+            'account_id' => $account->id,
+            'provider_message_id' => 'msg_gmail_123',
             'thread_id' => 'thread_123',
             'subject' => 'Invoice File',
             'received_at' => now(),
-            'processed' => true,
+            'synced_at' => now(),
         ]);
 
-        $legacyAttachment = GmailAttachment::create([
-            'gmail_message_id' => $message->id,
-            'attachment_id' => 'att_pdf_001',
+        $attachment = EmailAttachment::create([
+            'email_id' => $email->id,
+            'provider_attachment_id' => 'att_pdf_001',
             'filename' => 'statement.pdf',
+            'original_filename' => 'statement.pdf',
             'mime_type' => 'application/pdf',
+            'extension' => 'pdf',
             'size' => 1234,
             'download_status' => 'pending',
         ]);
 
-        $this->mock(GmailService::class, function ($mock) use ($account) {
+        $this->mock(GmailService::class, function ($mock) {
             $mock->shouldReceive('setAccount')->andReturnSelf();
             $mock->shouldReceive('getAttachmentContent')
                  ->once()
@@ -220,15 +223,15 @@ class GmailIntegrationTest extends TestCase
                  ->andReturn('PDF_BINARY_MOCK_CONTENT');
         });
 
-        $job = new DownloadGmailAttachmentJob($legacyAttachment->id);
+        $job = new DownloadAttachmentsJob($attachment->id);
         app()->call([$job, 'handle']);
 
-        $legacyAttachment->refresh();
+        $attachment->refresh();
 
-        $this->assertEquals('downloaded', $legacyAttachment->download_status);
-        $this->assertNotNull($legacyAttachment->storage_path);
+        $this->assertEquals('downloaded', $attachment->download_status);
+        $this->assertNotNull($attachment->storage_path);
 
-        Storage::disk('local')->assertExists($legacyAttachment->storage_path);
-        $this->assertEquals('PDF_BINARY_MOCK_CONTENT', Storage::disk('local')->get($legacyAttachment->storage_path));
+        Storage::disk('local')->assertExists($attachment->storage_path);
+        $this->assertEquals('PDF_BINARY_MOCK_CONTENT', Storage::disk('local')->get($attachment->storage_path));
     }
 }

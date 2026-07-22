@@ -1,4 +1,4 @@
-@extends('gmail.layout')
+@extends('email.layout')
 
 @section('title', 'Synced Emails')
 @section('header_title', 'Synced Emails')

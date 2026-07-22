@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\GmailAccount;
+use App\Models\EmailAccount;
 use Google\Client as GoogleClient;
 use Google\Service\Oauth2 as GoogleOauth2;
 use Google\Service\Gmail as GoogleGmailService;
@@ -42,7 +42,7 @@ class GmailAuthService
         return $this->getClient()->createAuthUrl();
     }
 
-    public function handleCallback(string $code, int $userId): GmailAccount
+    public function handleCallback(string $code, int $userId): EmailAccount
     {
         try {
             $client = $this->getClient();
@@ -59,7 +59,6 @@ class GmailAuthService
             $userInfo = $oauth->userinfo->get();
             
             $googleEmail = $userInfo->getEmail();
-            $googleUserId = $userInfo->getId();
             
             $accessToken = $token['access_token'];
             $refreshToken = $token['refresh_token'] ?? null;
@@ -69,20 +68,23 @@ class GmailAuthService
             $expiresAt = Carbon::createFromTimestamp($created + $expiresIn);
 
             // Fetch existing account if it exists to preserve refresh token if Google didn't send a new one
-            $existingAccount = GmailAccount::where('user_id', $userId)
-                ->where('google_user_id', $googleUserId)
+            $existingAccount = EmailAccount::where('user_id', $userId)
+                ->where('provider', 'gmail')
+                ->where('email', $googleEmail)
                 ->first();
 
-            $account = GmailAccount::updateOrCreate(
+            $account = EmailAccount::updateOrCreate(
                 [
                     'user_id' => $userId,
-                    'google_user_id' => $googleUserId,
+                    'provider' => 'gmail',
+                    'email' => $googleEmail,
                 ],
                 [
-                    'google_email' => $googleEmail,
+                    'auth_type' => 'oauth',
                     'access_token' => $accessToken,
                     'refresh_token' => $refreshToken ?? ($existingAccount?->refresh_token ?? null),
-                    'expires_at' => $expiresAt,
+                    'token_expiry' => $expiresAt,
+                    'status' => 'connected',
                 ]
             );
 
@@ -99,3 +101,4 @@ class GmailAuthService
         }
     }
 }
+

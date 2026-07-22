@@ -1,4 +1,4 @@
-@extends('gmail.layout')
+@extends('email.layout')
 
 @section('title', 'Attachments')
 @section('header_title', 'Attachments')

@@ -46,4 +46,14 @@ class EmailAccount extends Model
     {
         return $this->hasMany(EmailSyncLog::class, 'account_id');
     }
+
+    public function isExpired(): bool
+    {
+        return $this->token_expiry ? $this->token_expiry->isPast() : true;
+    }
+
+    public function expiresSoon(int $minutes = 5): bool
+    {
+        return $this->token_expiry ? $this->token_expiry->copy()->subMinutes($minutes)->isPast() : true;
+    }
 }

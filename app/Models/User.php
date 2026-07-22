@@ -48,11 +48,6 @@ class User extends Authenticatable
         ];
     }
 
-    public function gmailAccount(): \Illuminate\Database\Eloquent\Relations\HasOne
-    {
-        return $this->hasOne(GmailAccount::class);
-    }
-
     public function emailAccounts(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(EmailAccount::class);
